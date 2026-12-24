@@ -85,22 +85,11 @@ export default function DashboardHeader({
             onPress={() => setIsDayPickerOpen(true)}
             accessibilityRole="button"
             accessibilityLabel={`Filter by day, currently ${dayTriggerLabel}`}
-            className={`flex-1 flex-row items-center justify-between px-3.5 py-2.5 rounded-xl border ${
-              isDayFiltered
-                ? "bg-emerald-500/15 border-emerald-500/40 active:bg-emerald-500/20"
-                : "bg-slate-800/70 border-slate-700/50 active:bg-slate-700/60"
-            }`}
+            className="flex-1 flex-row items-center justify-between px-3.5 py-2.5 rounded-xl border bg-slate-800/70 border-slate-700/50 active:bg-slate-700/60"
           >
             <View className="flex-row items-center gap-2">
-              <CalendarDays
-                size={14}
-                color={isDayFiltered ? "#34d399" : "#94a3b8"}
-              />
-              <Text
-                className={`text-xs font-semibold ${
-                  isDayFiltered ? "text-emerald-400" : "text-slate-300"
-                }`}
-              >
+              <CalendarDays size={14} color="#94a3b8" />
+              <Text className="text-xs font-semibold text-slate-300">
                 {dayTriggerLabel}
               </Text>
             </View>
@@ -112,15 +101,12 @@ export default function DashboardHeader({
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Clear day filter"
-                  className="p-0.5 rounded-full active:bg-emerald-500/20"
+                  className="p-0.5 rounded-full active:bg-slate-700/60"
                 >
-                  <X size={13} color="#34d399" />
+                  <X size={13} color="#94a3b8" />
                 </Pressable>
               )}
-              <ChevronDown
-                size={14}
-                color={isDayFiltered ? "#34d399" : "#94a3b8"}
-              />
+              <ChevronDown size={14} color="#94a3b8" />
             </View>
           </Pressable>
 
