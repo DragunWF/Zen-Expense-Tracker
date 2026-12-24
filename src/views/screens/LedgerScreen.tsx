@@ -10,7 +10,6 @@ import {
 import { MappedTransaction } from "../../models/types";
 import { useExpense } from "../../controllers/useExpenseController";
 import LedgerHeader from "../components/ledger/LedgerHeader";
-import LedgerDateFilterDropdown from "../components/ledger/LedgerDateFilterDropdown";
 import LedgerStatsCard from "../components/ledger/LedgerStatsCard";
 import LedgerDayHeader from "../components/ledger/LedgerDayHeader";
 import CategoryFilterSheet from "../components/ledger/CategoryFilterSheet";
@@ -34,8 +33,17 @@ export default function LedgerScreen() {
     loading,
     searchQuery,
     setSearchQuery,
-    dateFilter,
-    setDateFilter,
+    period,
+    periodLabel,
+    availableYears,
+    currentYear,
+    currentMonth,
+    canGoPrevious,
+    canGoNext,
+    setPeriodMode,
+    setPeriod,
+    goToPreviousPeriod,
+    goToNextPeriod,
     typeFilter,
     setTypeFilter,
     activeCategoryIds,
@@ -59,7 +67,6 @@ export default function LedgerScreen() {
     deleteCategory: deleteCategoryFromDb,
   } = useExpense();
 
-  const [isDateDropdownOpen, setIsDateDropdownOpen] = useState<boolean>(false);
   const [isCategorySheetOpen, setIsCategorySheetOpen] =
     useState<boolean>(false);
   const [editingTransaction, setEditingTransaction] =
@@ -158,23 +165,23 @@ export default function LedgerScreen() {
   // ── Active category count badge ───────────────────────────────────────────
   const activeCatCount = activeCategoryIds.size;
 
-  // ── Backdrop dismiss for dropdown ─────────────────────────────────────────
-  const Backdrop = () =>
-    isDateDropdownOpen ? (
-      <Pressable
-        className="absolute inset-0 z-40"
-        onPress={() => setIsDateDropdownOpen(false)}
-      />
-    ) : null;
-
   return (
     <SafeAreaView className="flex-1 bg-slate-900">
       <StatusBar style="light" />
 
       {/* Sticky header section */}
       <LedgerHeader
-        dateFilter={dateFilter}
-        onToggleDateDropdown={() => setIsDateDropdownOpen((p) => !p)}
+        period={period}
+        periodLabel={periodLabel}
+        availableYears={availableYears}
+        currentYear={currentYear}
+        currentMonth={currentMonth}
+        canGoPrevious={canGoPrevious}
+        canGoNext={canGoNext}
+        onSelectMode={setPeriodMode}
+        onSelectPeriod={setPeriod}
+        onPreviousPeriod={goToPreviousPeriod}
+        onNextPeriod={goToNextPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
       />
@@ -262,18 +269,6 @@ export default function LedgerScreen() {
           windowSize={10}
         />
       </View>
-
-      {/* Date filter dropdown (absolute, z-50) */}
-      <Backdrop />
-      <LedgerDateFilterDropdown
-        visible={isDateDropdownOpen}
-        activeFilter={dateFilter}
-        onSelectFilter={(f) => {
-          setDateFilter(f);
-          setIsDateDropdownOpen(false);
-        }}
-        onClose={() => setIsDateDropdownOpen(false)}
-      />
 
       {/* Category bottom-sheet */}
       <CategoryFilterSheet

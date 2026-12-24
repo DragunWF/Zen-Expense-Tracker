@@ -31,7 +31,7 @@ export interface UserPreference {
 }
 
 export interface HomePreferences {
-  activeDateFilter: "today" | "last_7_days" | "month" | "year" | "all_time";
+  activeDateFilter: "month" | "year" | "all_time";
   isProfitHidden: boolean;
   isIncomeHidden: boolean;
   isExpensesHidden: boolean;

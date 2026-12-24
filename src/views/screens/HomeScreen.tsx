@@ -1,10 +1,9 @@
-import React, { useMemo, useState } from "react";
-import { View, ScrollView, Pressable } from "react-native";
+import React, { useMemo } from "react";
+import { View, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useExpense } from "../../controllers/useExpenseController";
 import DashboardHeader from "../components/home/DashboardHeader";
-import DateFilterDropdown from "../components/home/DateFilterDropdown";
 import BalanceCard from "../components/home/BalanceCard";
 import SummaryCard from "../components/ui/SummaryCard";
 import RecentActivityList from "../components/home/RecentActivityList";
@@ -20,12 +19,18 @@ export default function HomeScreen() {
     toggleProfitVisibility,
     toggleIncomeVisibility,
     toggleExpensesVisibility,
-    activeDateFilter,
-    setDateFilter,
+    period,
+    periodLabel,
+    availableYears,
+    currentYear,
+    currentMonth,
+    canGoPrevious,
+    canGoNext,
+    setPeriodMode,
+    setPeriod,
+    goToPreviousPeriod,
+    goToNextPeriod,
   } = useExpense();
-
-  const [isFilterDropdownOpen, setIsFilterDropdownOpen] =
-    useState<boolean>(false);
 
   // Compute net profit
   const netProfit = useMemo(
@@ -37,13 +42,6 @@ export default function HomeScreen() {
     <SafeAreaView className="flex-1 bg-slate-900">
       <StatusBar style="light" />
 
-      {isFilterDropdownOpen && (
-        <Pressable
-          className="absolute top-0 left-0 right-0 bottom-0 z-40 bg-transparent"
-          onPress={() => setIsFilterDropdownOpen(false)}
-        />
-      )}
-
       {/* Main scroll area */}
       <View className="flex-1">
         <ScrollView
@@ -53,8 +51,17 @@ export default function HomeScreen() {
         >
           {/* ── Header ── */}
           <DashboardHeader
-            activeDateFilter={activeDateFilter}
-            onToggleDropdown={() => setIsFilterDropdownOpen((prev) => !prev)}
+            period={period}
+            periodLabel={periodLabel}
+            availableYears={availableYears}
+            currentYear={currentYear}
+            currentMonth={currentMonth}
+            canGoPrevious={canGoPrevious}
+            canGoNext={canGoNext}
+            onSelectMode={setPeriodMode}
+            onSelectPeriod={setPeriod}
+            onPreviousPeriod={goToPreviousPeriod}
+            onNextPeriod={goToNextPeriod}
           />
 
           {/* ── Top Section: Dashboard ── */}
@@ -89,14 +96,6 @@ export default function HomeScreen() {
           <RecentActivityList transactions={transactions} />
         </ScrollView>
       </View>
-
-      {/* Dropdown Menu - rendered outside ScrollView at the root level to ensure touch compatibility on Android/iOS */}
-      <DateFilterDropdown
-        visible={isFilterDropdownOpen}
-        activeFilter={activeDateFilter}
-        onSelectFilter={setDateFilter}
-        onClose={() => setIsFilterDropdownOpen(false)}
-      />
     </SafeAreaView>
   );
 }

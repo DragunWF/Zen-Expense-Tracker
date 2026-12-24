@@ -1,16 +1,20 @@
 import { useCallback, useMemo, useState } from "react";
 import { useExpense } from "./useExpenseController";
+import { usePeriodFilter } from "./usePeriodFilter";
 import { MappedTransaction } from "../models/types";
+import {
+  PeriodFilterMode,
+  PeriodSelection,
+  formatPeriodLabel,
+  getAvailableYears,
+  getPeriodWindow,
+} from "../core/periodUtils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type StatsFilterMode = "month" | "year" | "all_time";
-
-export interface StatsPeriod {
-  mode: StatsFilterMode;
-  year: number;
-  month: number; // 0–11, used when mode === "month"
-}
+export type StatsFilterMode = PeriodFilterMode;
+export type StatsPeriod = PeriodSelection;
+export { formatPeriodLabel, getAvailableYears, getPeriodWindow };
 
 export type DonutCategoryLimit = 3 | 5 | "all";
 export type DonutTransactionType = "spent" | "income";
@@ -201,57 +205,6 @@ function endOfDay(date: Date): Date {
     59,
     999,
   );
-}
-
-export function getPeriodWindow(period: StatsPeriod): {
-  start: Date;
-  end: Date;
-} | null {
-  if (period.mode === "all_time") {
-    return null;
-  }
-  if (period.mode === "month") {
-    return {
-      start: new Date(period.year, period.month, 1, 0, 0, 0, 0),
-      end: new Date(period.year, period.month + 1, 0, 23, 59, 59, 999),
-    };
-  }
-  return {
-    start: new Date(period.year, 0, 1, 0, 0, 0, 0),
-    end: new Date(period.year, 11, 31, 23, 59, 59, 999),
-  };
-}
-
-export function formatPeriodLabel(period: StatsPeriod): string {
-  if (period.mode === "all_time") {
-    return "All Time";
-  }
-  if (period.mode === "month") {
-    return new Date(period.year, period.month, 1).toLocaleDateString("en-US", {
-      month: "long",
-      year: "numeric",
-    });
-  }
-  return String(period.year);
-}
-
-export function getAvailableYears(
-  transactions: MappedTransaction[],
-  now: Date = new Date(),
-): number[] {
-  const currentYear = now.getFullYear();
-  let minYear = currentYear;
-  for (const tx of transactions) {
-    const txYear = tx.date.getFullYear();
-    if (txYear < minYear) {
-      minYear = txYear;
-    }
-  }
-  const years: number[] = [];
-  for (let y = currentYear; y >= minYear; y -= 1) {
-    years.push(y);
-  }
-  return years;
 }
 
 export function buildHeatmapDays(
@@ -559,14 +512,6 @@ export function buildDonutSegments(
 export function useStatsController() {
   const { transactions } = useExpense();
 
-  const [period, setPeriodState] = useState<StatsPeriod>(() => {
-    const now = new Date();
-    return {
-      mode: "month",
-      year: now.getFullYear(),
-      month: now.getMonth(),
-    };
-  });
   const [donutLimit, setDonutLimitState] = useState<DonutCategoryLimit>(5);
   const [donutType, setDonutTypeState] =
     useState<DonutTransactionType>("spent");
@@ -576,41 +521,29 @@ export function useStatsController() {
     null,
   );
 
-  // ── Available years & navigation bounds ────────────────────────────────────
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
+  const handlePeriodChange = useCallback(() => {
+    setSelectedDonutIndex(0);
+    setSelectedTrendIndex(null);
+  }, []);
 
-  const availableYears = useMemo<number[]>(
-    () => getAvailableYears(transactions),
-    [transactions],
-  );
-
-  const minYear = availableYears[availableYears.length - 1] ?? currentYear;
-
-  const canGoPrevious = useMemo<boolean>(() => {
-    if (period.mode === "all_time") return false;
-    if (period.mode === "year") {
-      return period.year > minYear;
-    }
-    return period.year > minYear || period.month > 0;
-  }, [period, minYear]);
-
-  const canGoNext = useMemo<boolean>(() => {
-    if (period.mode === "all_time") return false;
-    if (period.mode === "year") {
-      return period.year < currentYear;
-    }
-    return (
-      period.year < currentYear ||
-      (period.year === currentYear && period.month < currentMonth)
-    );
-  }, [period, currentYear, currentMonth]);
-
-  const periodLabel = useMemo<string>(
-    () => formatPeriodLabel(period),
-    [period],
-  );
+  const {
+    period,
+    periodLabel,
+    periodWindow,
+    availableYears,
+    currentYear,
+    currentMonth,
+    minYear,
+    canGoPrevious,
+    canGoNext,
+    setPeriodMode,
+    setPeriod,
+    goToPreviousPeriod,
+    goToNextPeriod,
+  } = usePeriodFilter(transactions, {
+    initialMode: "month",
+    onPeriodChange: handlePeriodChange,
+  });
 
   const heatmapSubtitle = useMemo<string>(() => {
     if (period.mode === "all_time") {
@@ -621,9 +554,6 @@ export function useStatsController() {
     return periodLabel;
   }, [period.mode, availableYears.length, minYear, currentYear, periodLabel]);
 
-  // ── Bounded period window (null in all_time mode) ──────────────────────────
-  const periodWindow = useMemo(() => getPeriodWindow(period), [period]);
-
   // ── Transactions within the selected period ────────────────────────────────
   const windowTransactions = useMemo<MappedTransaction[]>(() => {
     if (!periodWindow) return transactions;
@@ -632,7 +562,7 @@ export function useStatsController() {
     );
   }, [transactions, periodWindow]);
 
-  // ── Heatmap: dynamically reflects the selected month or year ───────────────
+  // ── Heatmap: dynamically reflects the selected month, year, or all time ────
   const heatmapDays = useMemo<HeatmapDay[]>(
     () => buildHeatmapDays(windowTransactions, period),
     [windowTransactions, period],
@@ -678,84 +608,7 @@ export function useStatsController() {
     [filteredDonutTransactions, donutLimit, donutType],
   );
 
-  // ── Period navigation & filter handlers ────────────────────────────────────
-  const setPeriodMode = useCallback((mode: StatsFilterMode) => {
-    const today = new Date();
-    const maxYear = today.getFullYear();
-    const maxMonth = today.getMonth();
-
-    setPeriodState((prev) => {
-      const clampedMonth =
-        mode === "month" && prev.year === maxYear && prev.month > maxMonth
-          ? maxMonth
-          : prev.month;
-      return { ...prev, mode, month: clampedMonth };
-    });
-    setSelectedDonutIndex(0);
-    setSelectedTrendIndex(null);
-  }, []);
-
-  const setPeriod = useCallback(
-    (year: number, month?: number) => {
-      const today = new Date();
-      const maxYear = today.getFullYear();
-      const maxMonth = today.getMonth();
-
-      setPeriodState((prev) => {
-        const clampedYear = Math.min(Math.max(year, minYear), maxYear);
-        const maxAllowedMonth = clampedYear === maxYear ? maxMonth : 11;
-        const targetMonth = month ?? prev.month;
-        const clampedMonth = Math.min(Math.max(targetMonth, 0), maxAllowedMonth);
-        return { ...prev, year: clampedYear, month: clampedMonth };
-      });
-      setSelectedDonutIndex(0);
-      setSelectedTrendIndex(null);
-    },
-    [minYear],
-  );
-
-  const goToPreviousPeriod = useCallback(() => {
-    if (!canGoPrevious) return;
-    setPeriodState((prev) => {
-      if (prev.mode === "all_time") return prev;
-      if (prev.mode === "year") {
-        return { ...prev, year: Math.max(prev.year - 1, minYear) };
-      }
-      if (prev.month === 0) {
-        if (prev.year <= minYear) return prev;
-        return { ...prev, year: prev.year - 1, month: 11 };
-      }
-      return { ...prev, month: prev.month - 1 };
-    });
-    setSelectedDonutIndex(0);
-    setSelectedTrendIndex(null);
-  }, [canGoPrevious, minYear]);
-
-  const goToNextPeriod = useCallback(() => {
-    if (!canGoNext) return;
-    const today = new Date();
-    const maxYear = today.getFullYear();
-    const maxMonth = today.getMonth();
-
-    setPeriodState((prev) => {
-      if (prev.mode === "all_time") return prev;
-      if (prev.mode === "year") {
-        return { ...prev, year: Math.min(prev.year + 1, maxYear) };
-      }
-      const nextYear = prev.month === 11 ? prev.year + 1 : prev.year;
-      const nextMonth = prev.month === 11 ? 0 : prev.month + 1;
-      if (
-        nextYear > maxYear ||
-        (nextYear === maxYear && nextMonth > maxMonth)
-      ) {
-        return prev;
-      }
-      return { ...prev, year: nextYear, month: nextMonth };
-    });
-    setSelectedDonutIndex(0);
-    setSelectedTrendIndex(null);
-  }, [canGoNext]);
-
+  // ── Donut filter handlers ──────────────────────────────────────────────────
   const setDonutLimit = useCallback((nextLimit: DonutCategoryLimit) => {
     setDonutLimitState(nextLimit);
     setSelectedDonutIndex(0);

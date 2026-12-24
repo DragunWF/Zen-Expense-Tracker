@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { View, Text, Pressable, Modal, ScrollView } from "react-native";
 import { ChevronLeft, ChevronRight, X } from "lucide-react-native";
-import { StatsPeriod } from "../../../controllers/useStatsController";
+import { PeriodSelection } from "../../../core/periodUtils";
 
 interface PeriodPickerModalProps {
   visible: boolean;
-  period: StatsPeriod;
+  period: PeriodSelection;
   availableYears: number[];
   currentYear: number;
   currentMonth: number;
@@ -37,7 +37,7 @@ const MONTH_ROWS: { label: string; index: number }[][] = [
 ];
 
 interface PeriodPickerSheetProps {
-  period: StatsPeriod;
+  period: PeriodSelection;
   availableYears: number[];
   currentYear: number;
   currentMonth: number;
@@ -235,7 +235,7 @@ function PeriodPickerSheet({
 }
 
 /**
- * Bottom sheet modal for jumping directly to a specific Month or Year in the Stats screen.
+ * Shared bottom sheet modal for jumping directly to a specific Month or Year.
  */
 export default function PeriodPickerModal({
   visible,

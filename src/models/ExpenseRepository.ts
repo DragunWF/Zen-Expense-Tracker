@@ -1,4 +1,5 @@
 import { db } from "../core/database";
+import { normalizePeriodMode } from "../core/periodUtils";
 import { categories, transactions, userPreferences } from "./schema";
 import { eq, desc } from "drizzle-orm";
 import { Category, Transaction, HomePreferences } from "./types";
@@ -181,10 +182,8 @@ export const ExpenseRepository = {
   },
 
   async getHomePreferences(): Promise<HomePreferences> {
-    const activeDateFilter = (await this.getPreference(
-      "home_date_filter",
-      "month",
-    )) as HomePreferences["activeDateFilter"];
+    const rawDateFilter = await this.getPreference("home_date_filter", "month");
+    const activeDateFilter = normalizePeriodMode(rawDateFilter);
     const isProfitHidden =
       (await this.getPreference("home_is_profit_hidden", "false")) === "true";
     const isIncomeHidden =
