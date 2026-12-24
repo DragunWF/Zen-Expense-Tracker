@@ -88,7 +88,7 @@ export default function DashboardHeader({
             className="flex-1 flex-row items-center justify-between px-3.5 py-2.5 rounded-xl border bg-slate-800/70 border-slate-700/50 active:bg-slate-700/60"
           >
             <View className="flex-row items-center gap-2">
-              <CalendarDays size={14} color="#94a3b8" />
+              <CalendarDays size={14} color="#34d399" />
               <Text className="text-xs font-semibold text-slate-300">
                 {dayTriggerLabel}
               </Text>
