@@ -6,6 +6,7 @@ import { formatAmount } from "../../../core/helpers";
 
 interface ActivityHeatmapProps {
   days: HeatmapDay[];
+  subtitle: string;
 }
 
 // Map level (0–4) → NativeWind background class
@@ -19,12 +20,23 @@ const LEVEL_BG: Record<number, string> = {
 
 const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 
-export default function ActivityHeatmap({ days }: ActivityHeatmapProps) {
-  const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
+export default function ActivityHeatmap({
+  days,
+  subtitle,
+}: ActivityHeatmapProps) {
+  const [selection, setSelection] = useState<{
+    scope: string;
+    dateKey: string;
+  } | null>(null);
+
+  const selectedDay = useMemo<HeatmapDay | null>(() => {
+    if (!selection || selection.scope !== subtitle) return null;
+    return days.find((d) => d.dateKey === selection.dateKey) ?? null;
+  }, [days, selection, subtitle]);
 
   // Pad the days array so the first day aligns to the correct day-of-week column
-  const { weeks, paddedCount } = useMemo(() => {
-    if (days.length === 0) return { weeks: [], paddedCount: 0 };
+  const weeks = useMemo<(HeatmapDay | null)[][]>(() => {
+    if (days.length === 0) return [];
     const firstDow = days[0].date.getDay(); // 0=Sun
     // Build a flat array with nulls prepended for alignment
     const flat: (HeatmapDay | null)[] = [
@@ -38,7 +50,7 @@ export default function ActivityHeatmap({ days }: ActivityHeatmapProps) {
     for (let i = 0; i < flat.length; i += 7) {
       cols.push(flat.slice(i, i + 7));
     }
-    return { weeks: cols, paddedCount: flat.length };
+    return cols;
   }, [days]);
 
   const formatTooltipDate = (date: Date): string =>
@@ -52,13 +64,13 @@ export default function ActivityHeatmap({ days }: ActivityHeatmapProps) {
     <View className="mx-5 mb-4 bg-slate-800/40 border border-slate-700/40 rounded-2xl px-4 pt-4 pb-3">
       {/* Section label */}
       <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-3">
-        Activity · Last 180 Days
+        Activity · {subtitle}
       </Text>
 
-      {/* Day-of-week labels */}
+      {/* Day-of-week labels + grid */}
       <View className="flex-row mb-1.5">
         {/* Spacer to align labels with grid columns */}
-        <View className="flex-col justify-between mr-1" style={{ width: 10 }}>
+        <View className="flex-col justify-between mr-1 w-2.5">
           {DAY_LABELS.map((d, i) => (
             <Text key={i} className="text-slate-600 text-[8px] h-3 leading-3">
               {i % 2 === 0 ? d : ""}
@@ -70,17 +82,16 @@ export default function ActivityHeatmap({ days }: ActivityHeatmapProps) {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ flexDirection: "row", gap: 2 }}
+          contentContainerClassName="flex-row gap-0.5"
         >
           {weeks.map((week, wi) => (
-            <View key={wi} className="flex-col" style={{ gap: 2 }}>
+            <View key={wi} className="flex-col gap-0.5">
               {week.map((day, di) => {
                 if (!day) {
                   return (
                     <View
                       key={`empty-${wi}-${di}`}
-                      className="rounded-sm bg-transparent"
-                      style={{ width: 11, height: 11 }}
+                      className="rounded-sm bg-transparent w-[11px] h-[11px]"
                     />
                   );
                 }
@@ -90,14 +101,17 @@ export default function ActivityHeatmap({ days }: ActivityHeatmapProps) {
                   <Pressable
                     key={day.dateKey}
                     onPress={() =>
-                      setSelectedDay((prev) =>
-                        prev?.dateKey === day.dateKey ? null : day,
+                      setSelection((prev) =>
+                        prev?.scope === subtitle && prev.dateKey === day.dateKey
+                          ? null
+                          : { scope: subtitle, dateKey: day.dateKey },
                       )
                     }
-                    className={`rounded-sm ${bgClass} ${
-                      isSelected ? "opacity-100" : "opacity-90"
+                    className={`rounded-sm w-[11px] h-[11px] ${bgClass} ${
+                      isSelected
+                        ? "opacity-100 border border-emerald-300"
+                        : "opacity-90"
                     }`}
-                    style={{ width: 11, height: 11 }}
                   />
                 );
               })}
@@ -112,8 +126,7 @@ export default function ActivityHeatmap({ days }: ActivityHeatmapProps) {
         {[0, 1, 2, 3, 4].map((l) => (
           <View
             key={l}
-            className={`rounded-sm mr-0.5 ${LEVEL_BG[l]}`}
-            style={{ width: 10, height: 10 }}
+            className={`rounded-sm mr-0.5 w-2.5 h-2.5 ${LEVEL_BG[l]}`}
           />
         ))}
         <Text className="text-slate-500 text-[9px] ml-2">More</Text>

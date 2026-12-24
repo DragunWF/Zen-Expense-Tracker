@@ -1,22 +1,51 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, Pressable } from "react-native";
-import { StatsTimeframe } from "../../../controllers/useStatsController";
+import {
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react-native";
+import {
+  StatsFilterMode,
+  StatsPeriod,
+} from "../../../controllers/useStatsController";
+import PeriodPickerModal from "./PeriodPickerModal";
 
 interface StatsHeaderProps {
-  timeframe: StatsTimeframe;
-  onSelectTimeframe: (t: StatsTimeframe) => void;
+  period: StatsPeriod;
+  periodLabel: string;
+  availableYears: number[];
+  currentYear: number;
+  currentMonth: number;
+  canGoPrevious: boolean;
+  canGoNext: boolean;
+  onSelectMode: (mode: StatsFilterMode) => void;
+  onSelectPeriod: (year: number, month?: number) => void;
+  onPreviousPeriod: () => void;
+  onNextPeriod: () => void;
 }
 
-const TABS: { value: StatsTimeframe; label: string }[] = [
-  { value: "30_days", label: "30 Days" },
-  { value: "90_days", label: "90 Days" },
-  { value: "ytd", label: "Year" },
+const MODE_TABS: { value: StatsFilterMode; label: string }[] = [
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
 ];
 
 export default function StatsHeader({
-  timeframe,
-  onSelectTimeframe,
+  period,
+  periodLabel,
+  availableYears,
+  currentYear,
+  currentMonth,
+  canGoPrevious,
+  canGoNext,
+  onSelectMode,
+  onSelectPeriod,
+  onPreviousPeriod,
+  onNextPeriod,
 }: StatsHeaderProps) {
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
@@ -35,14 +64,14 @@ export default function StatsHeader({
         </Text>
       </View>
 
-      {/* Timeframe segmented control */}
+      {/* Mode segmented toggle: Month | Year */}
       <View className="flex-row bg-slate-800 p-1 rounded-xl border border-slate-700/50">
-        {TABS.map((tab) => {
-          const isActive = timeframe === tab.value;
+        {MODE_TABS.map((tab) => {
+          const isActive = period.mode === tab.value;
           return (
             <Pressable
               key={tab.value}
-              onPress={() => onSelectTimeframe(tab.value)}
+              onPress={() => onSelectMode(tab.value)}
               className={`flex-1 py-2 rounded-lg items-center ${
                 isActive
                   ? "bg-emerald-500/20 border border-emerald-500/40"
@@ -60,6 +89,62 @@ export default function StatsHeader({
           );
         })}
       </View>
+
+      {/* Period stepper bar */}
+      <View className="flex-row items-center justify-between bg-slate-800/70 border border-slate-700/50 rounded-xl px-1.5 py-1.5 mt-2.5">
+        <Pressable
+          onPress={onPreviousPeriod}
+          disabled={!canGoPrevious}
+          accessibilityRole="button"
+          accessibilityLabel={
+            period.mode === "month" ? "Previous month" : "Previous year"
+          }
+          className={`w-9 h-9 rounded-lg items-center justify-center ${
+            canGoPrevious
+              ? "bg-slate-800 active:bg-slate-700"
+              : "opacity-30"
+          }`}
+        >
+          <ChevronLeft size={18} color="#e2e8f0" />
+        </Pressable>
+
+        <Pressable
+          onPress={() => setIsPickerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Select ${period.mode}, currently ${periodLabel}`}
+          className="flex-1 flex-row items-center justify-center gap-1.5 py-2 mx-1.5 rounded-lg active:bg-slate-700/50"
+        >
+          <Calendar size={14} color="#34d399" />
+          <Text className="text-slate-100 text-sm font-bold">
+            {periodLabel}
+          </Text>
+          <ChevronDown size={14} color="#94a3b8" />
+        </Pressable>
+
+        <Pressable
+          onPress={onNextPeriod}
+          disabled={!canGoNext}
+          accessibilityRole="button"
+          accessibilityLabel={
+            period.mode === "month" ? "Next month" : "Next year"
+          }
+          className={`w-9 h-9 rounded-lg items-center justify-center ${
+            canGoNext ? "bg-slate-800 active:bg-slate-700" : "opacity-30"
+          }`}
+        >
+          <ChevronRight size={18} color="#e2e8f0" />
+        </Pressable>
+      </View>
+
+      <PeriodPickerModal
+        visible={isPickerOpen}
+        period={period}
+        availableYears={availableYears}
+        currentYear={currentYear}
+        currentMonth={currentMonth}
+        onSelectPeriod={onSelectPeriod}
+        onClose={() => setIsPickerOpen(false)}
+      />
     </View>
   );
 }

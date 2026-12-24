@@ -4,7 +4,14 @@ import { MappedTransaction } from "../models/types";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type StatsTimeframe = "30_days" | "90_days" | "ytd";
+export type StatsFilterMode = "month" | "year";
+
+export interface StatsPeriod {
+  mode: StatsFilterMode;
+  year: number;
+  month: number; // 0–11, used when mode === "month"
+}
+
 export type DonutCategoryLimit = 3 | 5 | "all";
 export type DonutTransactionType = "spent" | "income";
 
@@ -184,10 +191,178 @@ function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function subtractDays(date: Date, days: number): Date {
-  const d = new Date(date);
-  d.setDate(d.getDate() - days);
-  return d;
+function endOfDay(date: Date): Date {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+}
+
+export function getPeriodWindow(period: StatsPeriod): {
+  start: Date;
+  end: Date;
+} {
+  if (period.mode === "month") {
+    return {
+      start: new Date(period.year, period.month, 1, 0, 0, 0, 0),
+      end: new Date(period.year, period.month + 1, 0, 23, 59, 59, 999),
+    };
+  }
+  return {
+    start: new Date(period.year, 0, 1, 0, 0, 0, 0),
+    end: new Date(period.year, 11, 31, 23, 59, 59, 999),
+  };
+}
+
+export function formatPeriodLabel(period: StatsPeriod): string {
+  if (period.mode === "month") {
+    return new Date(period.year, period.month, 1).toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
+  }
+  return String(period.year);
+}
+
+export function getAvailableYears(
+  transactions: MappedTransaction[],
+  now: Date = new Date(),
+): number[] {
+  const currentYear = now.getFullYear();
+  let minYear = currentYear;
+  for (const tx of transactions) {
+    const txYear = tx.date.getFullYear();
+    if (txYear < minYear) {
+      minYear = txYear;
+    }
+  }
+  const years: number[] = [];
+  for (let y = currentYear; y >= minYear; y -= 1) {
+    years.push(y);
+  }
+  return years;
+}
+
+export function buildHeatmapDays(
+  transactions: MappedTransaction[],
+  period: StatsPeriod,
+  now: Date = new Date(),
+): HeatmapDay[] {
+  const today = startOfDay(now);
+  let start: Date;
+  let end: Date;
+
+  if (period.mode === "month") {
+    start = new Date(period.year, period.month, 1);
+    end = new Date(period.year, period.month + 1, 0);
+  } else {
+    start = new Date(period.year, 0, 1);
+    end =
+      period.year === now.getFullYear()
+        ? today
+        : new Date(period.year, 11, 31);
+  }
+
+  const endBound = endOfDay(end);
+
+  // Build lookup map of dateKey → { count, total } within the selected period
+  const map: Record<string, { count: number; total: number }> = {};
+  for (const tx of transactions) {
+    if (tx.date < start || tx.date > endBound) continue;
+    const key = toDateKey(tx.date);
+    if (!map[key]) map[key] = { count: 0, total: 0 };
+    map[key].count += 1;
+    if (tx.type === "spent") map[key].total += tx.amount;
+  }
+
+  // Determine max count for level scaling
+  const counts = Object.values(map).map((v) => v.count);
+  const maxCount = counts.length > 0 ? Math.max(...counts) : 1;
+
+  const days: HeatmapDay[] = [];
+  const cursor = new Date(start);
+  while (cursor <= end) {
+    const key = toDateKey(cursor);
+    const data = map[key] ?? { count: 0, total: 0 };
+    const ratio = maxCount > 0 ? data.count / maxCount : 0;
+    let level: 0 | 1 | 2 | 3 | 4 = 0;
+    if (ratio > 0) {
+      level = ratio <= 0.25 ? 1 : ratio <= 0.5 ? 2 : ratio <= 0.75 ? 3 : 4;
+    }
+
+    days.push({
+      date: new Date(cursor),
+      dateKey: key,
+      count: data.count,
+      total: data.total,
+      level,
+    });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  return days;
+}
+
+export function buildTrendPoints(
+  transactions: MappedTransaction[],
+  period: StatsPeriod,
+  now: Date = new Date(),
+): TrendPoint[] {
+  type Interval = { label: string; start: Date; end: Date };
+  const intervals: Interval[] = [];
+
+  if (period.mode === "month") {
+    const daysInMonth = new Date(period.year, period.month + 1, 0).getDate();
+    let weekNum = 1;
+    for (let dayStart = 1; dayStart <= daysInMonth; dayStart += 7) {
+      const dayEnd = Math.min(dayStart + 6, daysInMonth);
+      intervals.push({
+        label: `Wk ${weekNum}`,
+        start: new Date(period.year, period.month, dayStart, 0, 0, 0, 0),
+        end: new Date(period.year, period.month, dayEnd, 23, 59, 59, 999),
+      });
+      weekNum += 1;
+    }
+  } else {
+    const lastMonth =
+      period.year === now.getFullYear() ? now.getMonth() : 11;
+    for (let m = 0; m <= lastMonth; m += 1) {
+      const start = new Date(period.year, m, 1, 0, 0, 0, 0);
+      const end = new Date(period.year, m + 1, 0, 23, 59, 59, 999);
+      const label = start.toLocaleString("en-US", { month: "short" });
+      intervals.push({ label, start, end });
+    }
+  }
+
+  // Aggregate per interval
+  const raw = intervals.map(({ label, start, end }) => {
+    const txs = transactions.filter(
+      (tx) => tx.date >= start && tx.date <= end,
+    );
+    const income = txs
+      .filter((t) => t.type === "income")
+      .reduce((s, t) => s + t.amount, 0);
+    const expenses = txs
+      .filter((t) => t.type === "spent")
+      .reduce((s, t) => s + t.amount, 0);
+    return { label, income, expenses };
+  });
+
+  // Normalize Y values to 0–1 space for SVG
+  const maxVal = Math.max(...raw.flatMap((r) => [r.income, r.expenses]), 1);
+  return raw.map((r, i) => ({
+    label: r.label,
+    income: r.income,
+    expenses: r.expenses,
+    xNorm: raw.length > 1 ? i / (raw.length - 1) : 0.5,
+    yIncomeNorm: r.income / maxVal,
+    yExpensesNorm: r.expenses / maxVal,
+  }));
 }
 
 // ── Donut aggregation helpers ─────────────────────────────────────────────────
@@ -333,7 +508,14 @@ export function buildDonutSegments(
 export function useStatsController() {
   const { transactions } = useExpense();
 
-  const [timeframe, setTimeframeState] = useState<StatsTimeframe>("30_days");
+  const [period, setPeriodState] = useState<StatsPeriod>(() => {
+    const now = new Date();
+    return {
+      mode: "month",
+      year: now.getFullYear(),
+      month: now.getMonth(),
+    };
+  });
   const [donutLimit, setDonutLimitState] = useState<DonutCategoryLimit>(5);
   const [donutType, setDonutTypeState] =
     useState<DonutTransactionType>("spent");
@@ -343,67 +525,60 @@ export function useStatsController() {
     null,
   );
 
-  // ── Timeframe window ───────────────────────────────────────────────────────
-  const windowStart = useMemo<Date>(() => {
-    const now = new Date();
-    const today = startOfDay(now);
-    switch (timeframe) {
-      case "30_days":
-        return subtractDays(today, 29);
-      case "90_days":
-        return subtractDays(today, 89);
-      case "ytd":
-        return new Date(now.getFullYear(), 0, 1);
-      default:
-        return subtractDays(today, 29);
-    }
-  }, [timeframe]);
+  // ── Available years & navigation bounds ────────────────────────────────────
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
 
-  // ── Transactions within the selected window ────────────────────────────────
+  const availableYears = useMemo<number[]>(
+    () => getAvailableYears(transactions),
+    [transactions],
+  );
+
+  const minYear = availableYears[availableYears.length - 1] ?? currentYear;
+
+  const canGoPrevious = useMemo<boolean>(() => {
+    if (period.mode === "year") {
+      return period.year > minYear;
+    }
+    return period.year > minYear || period.month > 0;
+  }, [period, minYear]);
+
+  const canGoNext = useMemo<boolean>(() => {
+    if (period.mode === "year") {
+      return period.year < currentYear;
+    }
+    return (
+      period.year < currentYear ||
+      (period.year === currentYear && period.month < currentMonth)
+    );
+  }, [period, currentYear, currentMonth]);
+
+  const periodLabel = useMemo<string>(
+    () => formatPeriodLabel(period),
+    [period],
+  );
+
+  const heatmapSubtitle = periodLabel;
+
+  // ── Bounded period window ──────────────────────────────────────────────────
+  const { start: windowStart, end: windowEnd } = useMemo(
+    () => getPeriodWindow(period),
+    [period],
+  );
+
+  // ── Transactions within the selected period ────────────────────────────────
   const windowTransactions = useMemo<MappedTransaction[]>(() => {
-    return transactions.filter((tx) => tx.date >= windowStart);
-  }, [transactions, windowStart]);
+    return transactions.filter(
+      (tx) => tx.date >= windowStart && tx.date <= windowEnd,
+    );
+  }, [transactions, windowStart, windowEnd]);
 
-  // ── Heatmap: always last 180 days regardless of timeframe selector ─────────
-  const heatmapDays = useMemo<HeatmapDay[]>(() => {
-    const today = startOfDay(new Date());
-    const start = subtractDays(today, 179);
-
-    // Build lookup map of dateKey → { count, total }
-    const map: Record<string, { count: number; total: number }> = {};
-    for (const tx of transactions) {
-      if (tx.date < start) continue;
-      const key = toDateKey(tx.date);
-      if (!map[key]) map[key] = { count: 0, total: 0 };
-      map[key].count += 1;
-      if (tx.type === "spent") map[key].total += tx.amount;
-    }
-
-    // Determine max count for level scaling
-    const counts = Object.values(map).map((v) => v.count);
-    const maxCount = counts.length > 0 ? Math.max(...counts) : 1;
-
-    const days: HeatmapDay[] = [];
-    const cursor = new Date(start);
-    while (cursor <= today) {
-      const key = toDateKey(cursor);
-      const data = map[key] ?? { count: 0, total: 0 };
-      const ratio = maxCount > 0 ? data.count / maxCount : 0;
-      let level: 0 | 1 | 2 | 3 | 4 = 0;
-      if (ratio > 0)
-        level = ratio <= 0.25 ? 1 : ratio <= 0.5 ? 2 : ratio <= 0.75 ? 3 : 4;
-
-      days.push({
-        date: new Date(cursor),
-        dateKey: key,
-        count: data.count,
-        total: data.total,
-        level,
-      });
-      cursor.setDate(cursor.getDate() + 1);
-    }
-    return days;
-  }, [transactions]);
+  // ── Heatmap: dynamically reflects the selected month or year ───────────────
+  const heatmapDays = useMemo<HeatmapDay[]>(
+    () => buildHeatmapDays(windowTransactions, period),
+    [windowTransactions, period],
+  );
 
   // ── Donut source transactions & category options (before exclusions) ───────
   const windowTypeTransactions = useMemo<MappedTransaction[]>(
@@ -445,11 +620,81 @@ export function useStatsController() {
     [filteredDonutTransactions, donutLimit, donutType],
   );
 
-  // ── Filter & selection handlers ────────────────────────────────────────────
-  const setTimeframe = useCallback((nextTimeframe: StatsTimeframe) => {
-    setTimeframeState(nextTimeframe);
+  // ── Period navigation & filter handlers ────────────────────────────────────
+  const setPeriodMode = useCallback((mode: StatsFilterMode) => {
+    const today = new Date();
+    const maxYear = today.getFullYear();
+    const maxMonth = today.getMonth();
+
+    setPeriodState((prev) => {
+      const clampedMonth =
+        mode === "month" && prev.year === maxYear && prev.month > maxMonth
+          ? maxMonth
+          : prev.month;
+      return { ...prev, mode, month: clampedMonth };
+    });
     setSelectedDonutIndex(0);
+    setSelectedTrendIndex(null);
   }, []);
+
+  const setPeriod = useCallback(
+    (year: number, month?: number) => {
+      const today = new Date();
+      const maxYear = today.getFullYear();
+      const maxMonth = today.getMonth();
+
+      setPeriodState((prev) => {
+        const clampedYear = Math.min(Math.max(year, minYear), maxYear);
+        const maxAllowedMonth = clampedYear === maxYear ? maxMonth : 11;
+        const targetMonth = month ?? prev.month;
+        const clampedMonth = Math.min(Math.max(targetMonth, 0), maxAllowedMonth);
+        return { ...prev, year: clampedYear, month: clampedMonth };
+      });
+      setSelectedDonutIndex(0);
+      setSelectedTrendIndex(null);
+    },
+    [minYear],
+  );
+
+  const goToPreviousPeriod = useCallback(() => {
+    if (!canGoPrevious) return;
+    setPeriodState((prev) => {
+      if (prev.mode === "year") {
+        return { ...prev, year: Math.max(prev.year - 1, minYear) };
+      }
+      if (prev.month === 0) {
+        if (prev.year <= minYear) return prev;
+        return { ...prev, year: prev.year - 1, month: 11 };
+      }
+      return { ...prev, month: prev.month - 1 };
+    });
+    setSelectedDonutIndex(0);
+    setSelectedTrendIndex(null);
+  }, [canGoPrevious, minYear]);
+
+  const goToNextPeriod = useCallback(() => {
+    if (!canGoNext) return;
+    const today = new Date();
+    const maxYear = today.getFullYear();
+    const maxMonth = today.getMonth();
+
+    setPeriodState((prev) => {
+      if (prev.mode === "year") {
+        return { ...prev, year: Math.min(prev.year + 1, maxYear) };
+      }
+      const nextYear = prev.month === 11 ? prev.year + 1 : prev.year;
+      const nextMonth = prev.month === 11 ? 0 : prev.month + 1;
+      if (
+        nextYear > maxYear ||
+        (nextYear === maxYear && nextMonth > maxMonth)
+      ) {
+        return prev;
+      }
+      return { ...prev, year: nextYear, month: nextMonth };
+    });
+    setSelectedDonutIndex(0);
+    setSelectedTrendIndex(null);
+  }, [canGoNext]);
 
   const setDonutLimit = useCallback((nextLimit: DonutCategoryLimit) => {
     setDonutLimitState(nextLimit);
@@ -508,87 +753,10 @@ export function useStatsController() {
   );
 
   // ── Cash flow trend intervals ──────────────────────────────────────────────
-  const trendPoints = useMemo<TrendPoint[]>(() => {
-    const now = new Date();
-
-    // Determine interval strategy based on timeframe
-    type Interval = { label: string; start: Date; end: Date };
-    const intervals: Interval[] = [];
-
-    if (timeframe === "30_days") {
-      // Weekly intervals over last 30 days (4 weeks + remainder)
-      const today = startOfDay(now);
-      for (let w = 3; w >= 0; w--) {
-        const end = new Date(today);
-        end.setDate(today.getDate() - w * 7);
-        const start = new Date(end);
-        start.setDate(end.getDate() - 6);
-        if (w === 3) {
-          start.setTime(windowStart.getTime());
-        }
-        intervals.push({
-          label: `Wk ${4 - w}`,
-          start,
-          end: new Date(
-            end.getFullYear(),
-            end.getMonth(),
-            end.getDate(),
-            23,
-            59,
-            59,
-          ),
-        });
-      }
-    } else if (timeframe === "90_days") {
-      // Monthly intervals over last 3 months
-      for (let m = 2; m >= 0; m--) {
-        const start = new Date(now.getFullYear(), now.getMonth() - m, 1);
-        const end = new Date(
-          now.getFullYear(),
-          now.getMonth() - m + 1,
-          0,
-          23,
-          59,
-          59,
-        );
-        const label = start.toLocaleString("en-US", { month: "short" });
-        intervals.push({ label, start, end });
-      }
-    } else {
-      // YTD: monthly intervals Jan–current
-      for (let m = 0; m <= now.getMonth(); m++) {
-        const start = new Date(now.getFullYear(), m, 1);
-        const end = new Date(now.getFullYear(), m + 1, 0, 23, 59, 59);
-        const label = start.toLocaleString("en-US", { month: "short" });
-        intervals.push({ label, start, end });
-      }
-    }
-
-    // Aggregate per interval
-    const raw = intervals.map(({ label, start, end }) => {
-      const txs = transactions.filter(
-        (tx) => tx.date >= start && tx.date <= end,
-      );
-      const income = txs
-        .filter((t) => t.type === "income")
-        .reduce((s, t) => s + t.amount, 0);
-      const expenses = txs
-        .filter((t) => t.type === "spent")
-        .reduce((s, t) => s + t.amount, 0);
-      return { label, income, expenses };
-    });
-
-    // Normalize Y values to 0–1 space for SVG
-    const maxVal = Math.max(...raw.flatMap((r) => [r.income, r.expenses]), 1);
-    return raw.map((r, i) => ({
-      label: r.label,
-      income: r.income,
-      expenses: r.expenses,
-      xNorm: raw.length > 1 ? i / (raw.length - 1) : 0.5,
-      yIncomeNorm: r.income / maxVal,
-      yExpensesNorm: r.expenses / maxVal,
-    }));
-  }, [transactions, timeframe, windowStart]);
+  const trendPoints = useMemo<TrendPoint[]>(
+    () => buildTrendPoints(windowTransactions, period),
+    [windowTransactions, period],
+  );
 
   // ── Summary totals for selected window ────────────────────────────────────
   const windowTotalIncome = useMemo(
@@ -617,9 +785,19 @@ export function useStatsController() {
 
   // ── Expose ────────────────────────────────────────────────────────────────
   return {
-    timeframe,
-    setTimeframe,
+    period,
+    periodLabel,
+    availableYears,
+    currentYear,
+    currentMonth,
+    setPeriodMode,
+    setPeriod,
+    goToPreviousPeriod,
+    goToNextPeriod,
+    canGoPrevious,
+    canGoNext,
     heatmapDays,
+    heatmapSubtitle,
     donutSegments,
     selectedDonutIndex: safeSelectedDonutIndex,
     setSelectedDonutIndex: handleSelectDonutSegment,

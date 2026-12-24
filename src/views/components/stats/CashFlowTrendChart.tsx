@@ -1,7 +1,6 @@
-import React, { useState } from "react";
-import { View, Text, Pressable } from "react-native";
+import React from "react";
+import { View, Text } from "react-native";
 import Svg, {
-  Path,
   Polyline,
   Circle as SvgCircle,
   Line,
@@ -13,6 +12,8 @@ import { formatAmount } from "../../../core/helpers";
 
 interface CashFlowTrendChartProps {
   points: TrendPoint[];
+  selectedIndex: number | null;
+  onSelectIndex: (index: number | null) => void;
 }
 
 const CHART_W = 320;
@@ -53,9 +54,9 @@ function buildYTicks(pts: TrendPoint[]): { yNorm: number; label: string }[] {
 
 export default function CashFlowTrendChart({
   points,
+  selectedIndex,
+  onSelectIndex,
 }: CashFlowTrendChartProps) {
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-
   if (points.length === 0) {
     return (
       <View className="mx-5 mb-6 bg-slate-800/40 border border-slate-700/40 rounded-2xl px-4 pt-4 pb-4 items-center">
@@ -70,7 +71,12 @@ export default function CashFlowTrendChart({
   const incomePoints = buildPolylinePoints(points, "yIncomeNorm");
   const expensePoints = buildPolylinePoints(points, "yExpensesNorm");
   const yTicks = buildYTicks(points);
-  const selectedPt = selectedIndex !== null ? points[selectedIndex] : null;
+  const selectedPt =
+    selectedIndex !== null &&
+    selectedIndex >= 0 &&
+    selectedIndex < points.length
+      ? points[selectedIndex]
+      : null;
 
   return (
     <View className="mx-5 mb-6 bg-slate-800/40 border border-slate-700/40 rounded-2xl px-4 pt-4 pb-4">
@@ -172,7 +178,7 @@ export default function CashFlowTrendChart({
             fill={selectedIndex === i ? "#34d399" : "#0f172a"}
             stroke="#34d399"
             strokeWidth={2}
-            onPress={() => setSelectedIndex(selectedIndex === i ? null : i)}
+            onPress={() => onSelectIndex(selectedIndex === i ? null : i)}
           />
         ))}
 
@@ -186,7 +192,7 @@ export default function CashFlowTrendChart({
             fill={selectedIndex === i ? "#fb7185" : "#0f172a"}
             stroke="#fb7185"
             strokeWidth={2}
-            onPress={() => setSelectedIndex(selectedIndex === i ? null : i)}
+            onPress={() => onSelectIndex(selectedIndex === i ? null : i)}
           />
         ))}
       </Svg>

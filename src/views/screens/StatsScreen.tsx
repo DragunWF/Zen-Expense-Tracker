@@ -12,9 +12,19 @@ import CashFlowTrendChart from "../components/stats/CashFlowTrendChart";
 
 export default function StatsScreen() {
   const {
-    timeframe,
-    setTimeframe,
+    period,
+    periodLabel,
+    availableYears,
+    currentYear,
+    currentMonth,
+    setPeriodMode,
+    setPeriod,
+    goToPreviousPeriod,
+    goToNextPeriod,
+    canGoPrevious,
+    canGoNext,
     heatmapDays,
+    heatmapSubtitle,
     donutSegments,
     selectedDonutIndex,
     setSelectedDonutIndex,
@@ -30,6 +40,8 @@ export default function StatsScreen() {
     donutFilteredTotal,
     donutHasTransactionsForType,
     trendPoints,
+    selectedTrendIndex,
+    setSelectedTrendIndex,
     windowTotalIncome,
     windowTotalExpenses,
     windowNet,
@@ -41,10 +53,22 @@ export default function StatsScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerClassName="pb-32"
       >
-        {/* Header + timeframe selector */}
-        <StatsHeader timeframe={timeframe} onSelectTimeframe={setTimeframe} />
+        {/* Header + Month/Year period selector */}
+        <StatsHeader
+          period={period}
+          periodLabel={periodLabel}
+          availableYears={availableYears}
+          currentYear={currentYear}
+          currentMonth={currentMonth}
+          canGoPrevious={canGoPrevious}
+          canGoNext={canGoNext}
+          onSelectMode={setPeriodMode}
+          onSelectPeriod={setPeriod}
+          onPreviousPeriod={goToPreviousPeriod}
+          onNextPeriod={goToNextPeriod}
+        />
 
         {/* Summary totals row */}
         <View className="flex-row mx-5 mb-5 gap-3">
@@ -85,8 +109,8 @@ export default function StatsScreen() {
           </View>
         </View>
 
-        {/* Section 1: 90-day heatmap */}
-        <ActivityHeatmap days={heatmapDays} />
+        {/* Section 1: Activity heatmap */}
+        <ActivityHeatmap days={heatmapDays} subtitle={heatmapSubtitle} />
 
         {/* Section 2: Category donut chart */}
         <CategoryDonutChart
@@ -107,7 +131,11 @@ export default function StatsScreen() {
         />
 
         {/* Section 3: Cash flow trend chart */}
-        <CashFlowTrendChart points={trendPoints} />
+        <CashFlowTrendChart
+          points={trendPoints}
+          selectedIndex={selectedTrendIndex}
+          onSelectIndex={setSelectedTrendIndex}
+        />
       </ScrollView>
     </SafeAreaView>
   );
