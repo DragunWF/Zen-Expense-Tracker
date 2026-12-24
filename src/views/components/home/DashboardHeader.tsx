@@ -3,10 +3,28 @@ import { View, Text } from "react-native";
 import PeriodFilterBar, {
   PeriodFilterBarProps,
 } from "../ui/PeriodFilterBar";
+import DayOfMonthStrip from "./DayOfMonthStrip";
 
-type DashboardHeaderProps = PeriodFilterBarProps;
+interface DashboardHeaderProps extends PeriodFilterBarProps {
+  selectedDay: number | null;
+  daysInSelectedMonth: number;
+  activeDaysInMonth: Set<number>;
+  currentDay: number;
+  isCurrentMonth: boolean;
+  onSelectDay: (day: number | null) => void;
+  onSelectToday: () => void;
+}
 
-export default function DashboardHeader(props: DashboardHeaderProps) {
+export default function DashboardHeader({
+  selectedDay,
+  daysInSelectedMonth,
+  activeDaysInMonth,
+  currentDay,
+  isCurrentMonth,
+  onSelectDay,
+  onSelectToday,
+  ...periodProps
+}: DashboardHeaderProps) {
   const currentDateString = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
@@ -24,7 +42,19 @@ export default function DashboardHeader(props: DashboardHeaderProps) {
         </Text>
       </View>
 
-      <PeriodFilterBar {...props} />
+      <PeriodFilterBar {...periodProps} />
+
+      {periodProps.period.mode === "month" && (
+        <DayOfMonthStrip
+          selectedDay={selectedDay}
+          daysInMonth={daysInSelectedMonth}
+          activeDays={activeDaysInMonth}
+          currentDay={currentDay}
+          isCurrentMonth={isCurrentMonth}
+          onSelectDay={onSelectDay}
+          onSelectToday={onSelectToday}
+        />
+      )}
     </View>
   );
 }

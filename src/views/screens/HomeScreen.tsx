@@ -24,12 +24,19 @@ export default function HomeScreen() {
     availableYears,
     currentYear,
     currentMonth,
+    currentDay,
+    isCurrentMonth,
     canGoPrevious,
     canGoNext,
     setPeriodMode,
     setPeriod,
     goToPreviousPeriod,
     goToNextPeriod,
+    selectedDay,
+    daysInSelectedMonth,
+    activeDaysInMonth,
+    selectDay,
+    selectToday,
   } = useExpense();
 
   // Compute net profit
@@ -56,12 +63,19 @@ export default function HomeScreen() {
             availableYears={availableYears}
             currentYear={currentYear}
             currentMonth={currentMonth}
+            currentDay={currentDay}
+            isCurrentMonth={isCurrentMonth}
             canGoPrevious={canGoPrevious}
             canGoNext={canGoNext}
             onSelectMode={setPeriodMode}
             onSelectPeriod={setPeriod}
             onPreviousPeriod={goToPreviousPeriod}
             onNextPeriod={goToNextPeriod}
+            selectedDay={selectedDay}
+            daysInSelectedMonth={daysInSelectedMonth}
+            activeDaysInMonth={activeDaysInMonth}
+            onSelectDay={selectDay}
+            onSelectToday={selectToday}
           />
 
           {/* ── Top Section: Dashboard ── */}

@@ -1,6 +1,7 @@
 import { MappedTransaction } from "../models/types";
 
 export type PeriodFilterMode = "month" | "year" | "all_time";
+export type HomeDateFilterPreference = "today" | PeriodFilterMode;
 
 export interface PeriodSelection {
   mode: PeriodFilterMode;
@@ -18,6 +19,43 @@ export function normalizePeriodMode(raw: string | null | undefined): PeriodFilte
     return raw;
   }
   return "month";
+}
+
+export function normalizeHomeDateFilter(
+  raw: string | null | undefined,
+): HomeDateFilterPreference {
+  if (raw === "today" || raw === "month" || raw === "year" || raw === "all_time") {
+    return raw;
+  }
+  return "month";
+}
+
+export function getDaysInMonth(year: number, month: number): number {
+  return new Date(year, month + 1, 0).getDate();
+}
+
+export function isSameCalendarDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+export function getActiveDaysInMonth(
+  transactions: MappedTransaction[],
+  year: number,
+  month: number,
+): Set<number> {
+  const days = new Set<number>();
+  for (const tx of transactions) {
+    const d = tx.date;
+    if (!d || isNaN(d.getTime())) continue;
+    if (d.getFullYear() === year && d.getMonth() === month) {
+      days.add(d.getDate());
+    }
+  }
+  return days;
 }
 
 export function getPeriodWindow(period: PeriodSelection): PeriodWindow | null {

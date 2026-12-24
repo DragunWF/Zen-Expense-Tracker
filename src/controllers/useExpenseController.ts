@@ -9,7 +9,12 @@ import {
 } from "react";
 import { ExpenseRepository } from "../models/ExpenseRepository";
 import { Category, MappedTransaction } from "../models/types";
-import { PeriodFilterMode, normalizePeriodMode } from "../core/periodUtils";
+import {
+  PeriodFilterMode,
+  getActiveDaysInMonth,
+  getDaysInMonth,
+  normalizeHomeDateFilter,
+} from "../core/periodUtils";
 import { usePeriodFilter } from "./usePeriodFilter";
 
 export type DateFilterType = PeriodFilterMode;
@@ -25,6 +30,9 @@ export function useExpenseController() {
   const [isIncomeHidden, setIsIncomeHidden] = useState<boolean>(false);
   const [isExpensesHidden, setIsExpensesHidden] = useState<boolean>(false);
 
+  // Selected day of month (1–31) when Home is in Month mode; null = full month ("All")
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+
   const hasHydratedPreferencesRef = useRef<boolean>(false);
 
   // Independent period filter for Home
@@ -38,10 +46,24 @@ export function useExpenseController() {
     canGoPrevious,
     canGoNext,
     setPeriodMode: setRawPeriodMode,
-    setPeriod,
-    goToPreviousPeriod,
-    goToNextPeriod,
+    setPeriod: setRawPeriod,
+    goToPreviousPeriod: goToRawPreviousPeriod,
+    goToNextPeriod: goToRawNextPeriod,
   } = usePeriodFilter(transactions, { initialMode: "month" });
+
+  const currentDay = new Date().getDate();
+  const isCurrentMonth =
+    period.year === currentYear && period.month === currentMonth;
+
+  const daysInSelectedMonth = useMemo<number>(
+    () => getDaysInMonth(period.year, period.month),
+    [period.year, period.month],
+  );
+
+  const activeDaysInMonth = useMemo<Set<number>>(
+    () => getActiveDaysInMonth(transactions, period.year, period.month),
+    [transactions, period.year, period.month],
+  );
 
   const toggleProfitVisibility = useCallback(() => {
     setIsProfitHidden((prev) => {
@@ -70,12 +92,90 @@ export function useExpenseController() {
   const setPeriodMode = useCallback(
     (mode: PeriodFilterMode) => {
       setRawPeriodMode(mode);
+      setSelectedDay(null);
       ExpenseRepository.setHomePreference("activeDateFilter", mode).catch(
         console.error,
       );
     },
     [setRawPeriodMode],
   );
+
+  const setPeriod = useCallback(
+    (year: number, month?: number) => {
+      setRawPeriod(year, month);
+      setSelectedDay(null);
+      if (period.mode === "month") {
+        ExpenseRepository.setHomePreference("activeDateFilter", "month").catch(
+          console.error,
+        );
+      }
+    },
+    [setRawPeriod, period.mode],
+  );
+
+  const goToPreviousPeriod = useCallback(() => {
+    if (!canGoPrevious) return;
+    goToRawPreviousPeriod();
+    setSelectedDay(null);
+    if (period.mode === "month") {
+      ExpenseRepository.setHomePreference("activeDateFilter", "month").catch(
+        console.error,
+      );
+    }
+  }, [canGoPrevious, goToRawPreviousPeriod, period.mode]);
+
+  const goToNextPeriod = useCallback(() => {
+    if (!canGoNext) return;
+    goToRawNextPeriod();
+    setSelectedDay(null);
+    if (period.mode === "month") {
+      ExpenseRepository.setHomePreference("activeDateFilter", "month").catch(
+        console.error,
+      );
+    }
+  }, [canGoNext, goToRawNextPeriod, period.mode]);
+
+  const selectDay = useCallback(
+    (day: number | null) => {
+      if (day === null) {
+        setSelectedDay(null);
+        ExpenseRepository.setHomePreference("activeDateFilter", "month").catch(
+          console.error,
+        );
+        return;
+      }
+
+      const today = new Date();
+      const viewingCurrentMonth =
+        period.year === today.getFullYear() &&
+        period.month === today.getMonth();
+      const maxDay = viewingCurrentMonth
+        ? today.getDate()
+        : getDaysInMonth(period.year, period.month);
+      const clampedDay = Math.min(Math.max(day, 1), maxDay);
+
+      setSelectedDay(clampedDay);
+
+      const prefValue =
+        viewingCurrentMonth && clampedDay === today.getDate()
+          ? "today"
+          : "month";
+      ExpenseRepository.setHomePreference("activeDateFilter", prefValue).catch(
+        console.error,
+      );
+    },
+    [period.year, period.month],
+  );
+
+  const selectToday = useCallback(() => {
+    const today = new Date();
+    setRawPeriodMode("month");
+    setRawPeriod(today.getFullYear(), today.getMonth());
+    setSelectedDay(today.getDate());
+    ExpenseRepository.setHomePreference("activeDateFilter", "today").catch(
+      console.error,
+    );
+  }, [setRawPeriodMode, setRawPeriod]);
 
   // Load all categories and transactions, mapping database items to presentation items
   const loadData = useCallback(async () => {
@@ -92,7 +192,16 @@ export function useExpenseController() {
 
       if (!hasHydratedPreferencesRef.current) {
         hasHydratedPreferencesRef.current = true;
-        setRawPeriodMode(normalizePeriodMode(prefs.activeDateFilter));
+        const normalizedPref = normalizeHomeDateFilter(prefs.activeDateFilter);
+        if (normalizedPref === "today") {
+          const today = new Date();
+          setRawPeriodMode("month");
+          setRawPeriod(today.getFullYear(), today.getMonth());
+          setSelectedDay(today.getDate());
+        } else {
+          setRawPeriodMode(normalizedPref);
+          setSelectedDay(null);
+        }
       }
       setIsProfitHidden(prefs.isProfitHidden);
       setIsIncomeHidden(prefs.isIncomeHidden);
@@ -135,7 +244,7 @@ export function useExpenseController() {
     } finally {
       setLoading(false);
     }
-  }, [setRawPeriodMode]);
+  }, [setRawPeriodMode, setRawPeriod]);
 
   // Filter categories by type (spent/income) formatted for the UI
   const spentCategories = useMemo(() => {
@@ -146,7 +255,7 @@ export function useExpenseController() {
     return categories.filter((c) => c.type === "income");
   }, [categories]);
 
-  // Filtered transactions selector (bounded by selected Home period)
+  // Filtered transactions selector (bounded by selected Home period + optional day)
   const filteredTransactions = useMemo(() => {
     return transactions.filter((tx) => {
       const txDate = tx.date;
@@ -156,9 +265,15 @@ export function useExpenseController() {
       if (!periodWindow) {
         return true;
       }
-      return txDate >= periodWindow.start && txDate <= periodWindow.end;
+      if (txDate < periodWindow.start || txDate > periodWindow.end) {
+        return false;
+      }
+      if (period.mode === "month" && selectedDay !== null) {
+        return txDate.getDate() === selectedDay;
+      }
+      return true;
     });
-  }, [transactions, periodWindow]);
+  }, [transactions, periodWindow, period.mode, selectedDay]);
 
   // Compute income and expenses summary aggregates
   const totalIncome = useMemo(() => {
@@ -287,12 +402,19 @@ export function useExpenseController() {
     availableYears,
     currentYear,
     currentMonth,
+    currentDay,
+    isCurrentMonth,
     canGoPrevious,
     canGoNext,
     setPeriodMode,
     setPeriod,
     goToPreviousPeriod,
     goToNextPeriod,
+    selectedDay,
+    daysInSelectedMonth,
+    activeDaysInMonth,
+    selectDay,
+    selectToday,
     filteredTransactions,
   };
 }
