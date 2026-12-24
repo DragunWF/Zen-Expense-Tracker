@@ -4,7 +4,7 @@ import { MappedTransaction } from "../models/types";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type StatsFilterMode = "month" | "year";
+export type StatsFilterMode = "month" | "year" | "all_time";
 
 export interface StatsPeriod {
   mode: StatsFilterMode;
@@ -206,7 +206,10 @@ function endOfDay(date: Date): Date {
 export function getPeriodWindow(period: StatsPeriod): {
   start: Date;
   end: Date;
-} {
+} | null {
+  if (period.mode === "all_time") {
+    return null;
+  }
   if (period.mode === "month") {
     return {
       start: new Date(period.year, period.month, 1, 0, 0, 0, 0),
@@ -220,6 +223,9 @@ export function getPeriodWindow(period: StatsPeriod): {
 }
 
 export function formatPeriodLabel(period: StatsPeriod): string {
+  if (period.mode === "all_time") {
+    return "All Time";
+  }
   if (period.mode === "month") {
     return new Date(period.year, period.month, 1).toLocaleDateString("en-US", {
       month: "long",
@@ -257,7 +263,18 @@ export function buildHeatmapDays(
   let start: Date;
   let end: Date;
 
-  if (period.mode === "month") {
+  if (period.mode === "all_time") {
+    if (transactions.length === 0) return [];
+    let earliest = startOfDay(transactions[0].date);
+    let latest = startOfDay(transactions[0].date);
+    for (const tx of transactions) {
+      const d = startOfDay(tx.date);
+      if (d < earliest) earliest = d;
+      if (d > latest) latest = d;
+    }
+    start = earliest;
+    end = latest > today ? latest : today;
+  } else if (period.mode === "month") {
     start = new Date(period.year, period.month, 1);
     end = new Date(period.year, period.month + 1, 0);
   } else {
@@ -316,7 +333,41 @@ export function buildTrendPoints(
   type Interval = { label: string; start: Date; end: Date };
   const intervals: Interval[] = [];
 
-  if (period.mode === "month") {
+  if (period.mode === "all_time") {
+    if (transactions.length === 0) return [];
+
+    let minTxYear = transactions[0].date.getFullYear();
+    let maxTxYear = minTxYear;
+    for (const tx of transactions) {
+      const y = tx.date.getFullYear();
+      if (y < minTxYear) minTxYear = y;
+      if (y > maxTxYear) maxTxYear = y;
+    }
+
+    const currentYear = now.getFullYear();
+    if (minTxYear < maxTxYear) {
+      // Multi-year history: aggregate by year from earliest year through current/max year
+      const endYear = Math.max(currentYear, maxTxYear);
+      for (let y = minTxYear; y <= endYear; y += 1) {
+        intervals.push({
+          label: String(y),
+          start: new Date(y, 0, 1, 0, 0, 0, 0),
+          end: new Date(y, 11, 31, 23, 59, 59, 999),
+        });
+      }
+    } else {
+      // Single-year history: fall back to monthly intervals for a meaningful trend line
+      const singleYear = minTxYear;
+      const lastMonth =
+        singleYear === currentYear ? now.getMonth() : 11;
+      for (let m = 0; m <= lastMonth; m += 1) {
+        const start = new Date(singleYear, m, 1, 0, 0, 0, 0);
+        const end = new Date(singleYear, m + 1, 0, 23, 59, 59, 999);
+        const label = start.toLocaleString("en-US", { month: "short" });
+        intervals.push({ label, start, end });
+      }
+    }
+  } else if (period.mode === "month") {
     const daysInMonth = new Date(period.year, period.month + 1, 0).getDate();
     let weekNum = 1;
     for (let dayStart = 1; dayStart <= daysInMonth; dayStart += 7) {
@@ -538,6 +589,7 @@ export function useStatsController() {
   const minYear = availableYears[availableYears.length - 1] ?? currentYear;
 
   const canGoPrevious = useMemo<boolean>(() => {
+    if (period.mode === "all_time") return false;
     if (period.mode === "year") {
       return period.year > minYear;
     }
@@ -545,6 +597,7 @@ export function useStatsController() {
   }, [period, minYear]);
 
   const canGoNext = useMemo<boolean>(() => {
+    if (period.mode === "all_time") return false;
     if (period.mode === "year") {
       return period.year < currentYear;
     }
@@ -559,20 +612,25 @@ export function useStatsController() {
     [period],
   );
 
-  const heatmapSubtitle = periodLabel;
+  const heatmapSubtitle = useMemo<string>(() => {
+    if (period.mode === "all_time") {
+      return availableYears.length > 1
+        ? `${minYear} – ${currentYear}`
+        : "All Time";
+    }
+    return periodLabel;
+  }, [period.mode, availableYears.length, minYear, currentYear, periodLabel]);
 
-  // ── Bounded period window ──────────────────────────────────────────────────
-  const { start: windowStart, end: windowEnd } = useMemo(
-    () => getPeriodWindow(period),
-    [period],
-  );
+  // ── Bounded period window (null in all_time mode) ──────────────────────────
+  const periodWindow = useMemo(() => getPeriodWindow(period), [period]);
 
   // ── Transactions within the selected period ────────────────────────────────
   const windowTransactions = useMemo<MappedTransaction[]>(() => {
+    if (!periodWindow) return transactions;
     return transactions.filter(
-      (tx) => tx.date >= windowStart && tx.date <= windowEnd,
+      (tx) => tx.date >= periodWindow.start && tx.date <= periodWindow.end,
     );
-  }, [transactions, windowStart, windowEnd]);
+  }, [transactions, periodWindow]);
 
   // ── Heatmap: dynamically reflects the selected month or year ───────────────
   const heatmapDays = useMemo<HeatmapDay[]>(
@@ -659,6 +717,7 @@ export function useStatsController() {
   const goToPreviousPeriod = useCallback(() => {
     if (!canGoPrevious) return;
     setPeriodState((prev) => {
+      if (prev.mode === "all_time") return prev;
       if (prev.mode === "year") {
         return { ...prev, year: Math.max(prev.year - 1, minYear) };
       }
@@ -679,6 +738,7 @@ export function useStatsController() {
     const maxMonth = today.getMonth();
 
     setPeriodState((prev) => {
+      if (prev.mode === "all_time") return prev;
       if (prev.mode === "year") {
         return { ...prev, year: Math.min(prev.year + 1, maxYear) };
       }

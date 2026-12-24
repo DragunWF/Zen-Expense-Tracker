@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from "react";
-import { View, Text, Pressable, ScrollView } from "react-native";
+import React, { useState, useMemo, useCallback } from "react";
+import { View, Text, Pressable, FlatList } from "react-native";
 import { HeatmapDay } from "../../../controllers/useStatsController";
 import { APP_CONFIG } from "../../../core/constants";
 import { formatAmount } from "../../../core/helpers";
@@ -19,6 +19,7 @@ const LEVEL_BG: Record<number, string> = {
 };
 
 const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
+const WEEK_COLUMN_STRIDE = 13; // 11px cell + 2px column gap
 
 export default function ActivityHeatmap({
   days,
@@ -53,12 +54,78 @@ export default function ActivityHeatmap({
     return cols;
   }, [days]);
 
+  const handleToggleDay = useCallback(
+    (dateKey: string) => {
+      setSelection((prev) =>
+        prev?.scope === subtitle && prev.dateKey === dateKey
+          ? null
+          : { scope: subtitle, dateKey },
+      );
+    },
+    [subtitle],
+  );
+
+  const selectedDateKey = selectedDay?.dateKey ?? null;
+
+  const renderWeekColumn = useCallback(
+    ({ item: week, index: wi }: { item: (HeatmapDay | null)[]; index: number }) => (
+      <View className="flex-col gap-0.5 mr-0.5">
+        {week.map((day, di) => {
+          if (!day) {
+            return (
+              <View
+                key={`empty-${wi}-${di}`}
+                className="rounded-sm bg-transparent w-[11px] h-[11px]"
+              />
+            );
+          }
+          const isSelected = selectedDateKey === day.dateKey;
+          const bgClass = LEVEL_BG[day.level];
+          return (
+            <Pressable
+              key={day.dateKey}
+              onPress={() => handleToggleDay(day.dateKey)}
+              className={`rounded-sm w-[11px] h-[11px] ${bgClass} ${
+                isSelected
+                  ? "opacity-100 border border-emerald-300"
+                  : "opacity-90"
+              }`}
+            />
+          );
+        })}
+      </View>
+    ),
+    [selectedDateKey, handleToggleDay],
+  );
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<(HeatmapDay | null)[]> | null | undefined, index: number) => ({
+      length: WEEK_COLUMN_STRIDE,
+      offset: WEEK_COLUMN_STRIDE * index,
+      index,
+    }),
+    [],
+  );
+
   const formatTooltipDate = (date: Date): string =>
     date.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
     });
+
+  if (days.length === 0) {
+    return (
+      <View className="mx-5 mb-4 bg-slate-800/40 border border-slate-700/40 rounded-2xl px-4 pt-4 pb-4">
+        <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-3">
+          Activity · {subtitle}
+        </Text>
+        <Text className="text-slate-500 text-sm text-center py-2">
+          No activity recorded yet.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <View className="mx-5 mb-4 bg-slate-800/40 border border-slate-700/40 rounded-2xl px-4 pt-4 pb-3">
@@ -67,7 +134,7 @@ export default function ActivityHeatmap({
         Activity · {subtitle}
       </Text>
 
-      {/* Day-of-week labels + grid */}
+      {/* Day-of-week labels + virtualized heatmap grid */}
       <View className="flex-row mb-1.5">
         {/* Spacer to align labels with grid columns */}
         <View className="flex-col justify-between mr-1 w-2.5">
@@ -78,46 +145,20 @@ export default function ActivityHeatmap({
           ))}
         </View>
 
-        {/* Heatmap grid */}
-        <ScrollView
+        {/* Virtualized horizontal week columns for multi-year performance */}
+        <FlatList
           horizontal
+          data={weeks}
+          keyExtractor={(_, idx) => `week-${idx}`}
+          renderItem={renderWeekColumn}
+          getItemLayout={getItemLayout}
+          extraData={selectedDateKey}
           showsHorizontalScrollIndicator={false}
-          contentContainerClassName="flex-row gap-0.5"
-        >
-          {weeks.map((week, wi) => (
-            <View key={wi} className="flex-col gap-0.5">
-              {week.map((day, di) => {
-                if (!day) {
-                  return (
-                    <View
-                      key={`empty-${wi}-${di}`}
-                      className="rounded-sm bg-transparent w-[11px] h-[11px]"
-                    />
-                  );
-                }
-                const isSelected = selectedDay?.dateKey === day.dateKey;
-                const bgClass = LEVEL_BG[day.level];
-                return (
-                  <Pressable
-                    key={day.dateKey}
-                    onPress={() =>
-                      setSelection((prev) =>
-                        prev?.scope === subtitle && prev.dateKey === day.dateKey
-                          ? null
-                          : { scope: subtitle, dateKey: day.dateKey },
-                      )
-                    }
-                    className={`rounded-sm w-[11px] h-[11px] ${bgClass} ${
-                      isSelected
-                        ? "opacity-100 border border-emerald-300"
-                        : "opacity-90"
-                    }`}
-                  />
-                );
-              })}
-            </View>
-          ))}
-        </ScrollView>
+          initialNumToRender={30}
+          maxToRenderPerBatch={24}
+          windowSize={5}
+          removeClippedSubviews
+        />
       </View>
 
       {/* Legend */}

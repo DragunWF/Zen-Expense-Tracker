@@ -258,7 +258,7 @@ export default function PeriodPickerModal({
         className="flex-1 bg-black/60 justify-end"
         onPress={onClose}
       >
-        {visible && (
+        {visible && period.mode !== "all_time" && (
           <PeriodPickerSheet
             period={period}
             availableYears={availableYears}
